@@ -1,7 +1,5 @@
 # socketio-probe (`sioprobe`)
 
-[![tests](https://github.com/pxlsecurity/socketio-probe/actions/workflows/tests.yml/badge.svg)](https://github.com/pxlsecurity/socketio-probe/actions/workflows/tests.yml)
-
 Who can connect to which Socket.IO namespace, and what do they receive?
 
 Applications check access carefully on their HTTP API and then push the same data over Socket.IO with no check at
