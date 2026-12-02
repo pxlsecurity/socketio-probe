@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "socketio-probe"
+version = "1.0.0"
+description = "Who can connect to which Socket.IO namespace, and what do they receive? Access control testing for Socket.IO"
+readme = "README.md"
+requires-python = ">=3.8"
+license = {text = "MIT"}
+authors = [{name = "PXLSec", email = "hello@pxlsec.com"}]
+keywords = ["security", "socket.io", "websocket", "access-control", "penetration-testing", "idor"]
+
+[project.urls]
+Homepage = "https://pxlsec.com/"
+
+[project.scripts]
+sioprobe = "sioprobe.cli:main"
+
+[tool.setuptools]
+packages = ["sioprobe"]

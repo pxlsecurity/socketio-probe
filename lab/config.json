@@ -1,0 +1,15 @@
+{
+  "url": "http://127.0.0.1:8086",
+  "namespaces": ["/", "/orders", "/admin", "/support"],
+  "owner": "alice",
+  "public": ["/"],
+  "identities": {
+    "alice": {"auth": {"token": "${ALICE_TOKEN}"}, "headers": {"Cookie": "session=${ALICE_TOKEN}"}},
+    "bob": {"auth": {"token": "${BOB_TOKEN}"}, "headers": {"Cookie": "session=${BOB_TOKEN}"}}
+  },
+  "emits": [
+    {"name": "alice's order 1001", "namespace": "/orders", "event": "order:get", "args": [{"id": 1001}]},
+    {"name": "own profile", "namespace": "/orders", "event": "profile:get"},
+    {"name": "user list", "namespace": "/admin", "event": "users:list"}
+  ]
+}

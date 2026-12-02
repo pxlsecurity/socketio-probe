@@ -1,0 +1,8 @@
+# Two Socket.IO servers with access control mistakes built in. Reachable only from this machine.
+services:
+  v4:
+    build: ./v4
+    ports: ["127.0.0.1:8086:3000"]
+  v2:
+    build: ./v2
+    ports: ["127.0.0.1:8087:3000"]
