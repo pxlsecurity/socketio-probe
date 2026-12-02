@@ -183,7 +183,7 @@ got no answer (nothing to compare).
   Checked with a plain HTTP proxy and an HTTP target; an HTTPS target through a proxy has not been tried.
 - The cross-site check (SIO-05) needs WebSocket and a cookie in the identity. It shows that the connection is
   accepted, not what an attacker's page would then read.
-- Tested against Socket.IO 4.8 and 2.5 servers on Node.js. Other server implementations of the protocol have not
+- Tested against Socket.IO 4.8 and 2.5 servers in the lab and against OWASP Juice Shop (Socket.IO 3), all on Node.js. Other server implementations of the protocol have not
   been tried.
 - `SAME` content is not always a finding. Shared data is normal: say so under `public`, `shared_events` or `allow`.
 
