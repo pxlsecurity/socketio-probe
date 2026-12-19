@@ -362,3 +362,38 @@ class SecondPayloadAndDuplicateEmits(unittest.TestCase):
         with self.assertRaises(core.ConfigError):
             core.normalise({"url": "http://127.0.0.1:1", "identities": {"alice": {"auth": {"t": "a"}}},
                             "emits": [{"event": "a", "name": "x"}, {"event": "b", "name": "x"}]})
+
+
+class EmitConfigChecks(unittest.TestCase):
+    """Emit names never collide, and emit references are checked like the top level (reports, 19 Dec 2026)."""
+
+    def cfg(self, emits, **extra):
+        from sioprobe import core
+        base = {"url": "http://127.0.0.1:1", "namespaces": ["/orders"], "owner": "alice",
+                "identities": {"alice": {"auth": {"t": "a"}}, "bob": {"auth": {"t": "b"}}}, "emits": emits}
+        base.update(extra)
+        return core.normalise(base)
+
+    def test_generated_name_skips_explicit_names(self):
+        cfg = self.cfg([{"event": "order:get", "name": "order:get #3", "namespace": "/orders"},
+                        {"event": "order:get", "namespace": "/orders"}, {"event": "order:get", "namespace": "/orders"}])
+        names = [e["name"] for e in cfg["emits"]]
+        self.assertEqual(len(set(names)), 3, names)
+
+    def test_namespace_without_slash_is_normalised(self):
+        self.assertEqual(self.cfg([{"event": "order:get", "namespace": "orders"}])["emits"][0]["namespace"], "/orders")
+
+    def test_emit_outside_the_visited_namespaces_is_noted(self):
+        from sioprobe import core
+        cfg = self.cfg([{"event": "users:list", "namespace": "admin"}])
+        result = {"matrix": {"/orders": {}}, "emits_sent": True, "cross_site": [], "server": {}, "requests": 0,
+                  "namespaces": ["/orders"], "guessed": [], "any_namespace": None}
+        _, notes = core.analyze(cfg, result)
+        self.assertTrue(any("emit 'users:list' was not sent" in n for n in notes), notes)
+
+    def test_unknown_owner_or_allow_is_refused(self):
+        from sioprobe import core
+        for emit in ({"event": "e", "namespace": "/orders", "owner": "Alice"},
+                     {"event": "e", "namespace": "/orders", "allow": ["carol"]}):
+            with self.assertRaises(core.ConfigError, msg=str(emit)):
+                self.cfg([emit])

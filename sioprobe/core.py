@@ -58,22 +58,36 @@ def normalise(cfg):
     cfg.setdefault("public", [])
     cfg["public"] = [n if n.startswith("/") else "/" + n for n in cfg["public"]]
     cfg.setdefault("shared_events", [])
+    emits = cfg.setdefault("emits", [])
+    # Answers are stored by name, so names must be unique (reports, 19 Dec 2026). Explicit names are collected
+    # first, so a generated name can never take one; a repeated explicit name is a configuration error.
     names = set()
-    for index, emit in enumerate(cfg.setdefault("emits", []), 1):
+    for emit in emits:
         if "event" not in emit:
             raise ConfigError("every entry in \"emits\" needs \"event\"")
-        emit.setdefault("namespace", "/")
-        emit.setdefault("args", [])
-        # Answers are stored by name, so names must be unique (report, 19 Dec 2026). An unnamed entry gets the event
-        # name, numbered when the event is listed again; a repeated explicit name is a configuration error.
         if "name" in emit:
             if emit["name"] in names:
                 raise ConfigError(f"emit name '{emit['name']}' is used twice; give each entry its own name")
-        else:
-            emit["name"] = emit["event"] if emit["event"] not in names else f"{emit['event']} #{index}"
-        names.add(emit["name"])
+            names.add(emit["name"])
+    for index, emit in enumerate(emits, 1):
+        if "name" not in emit:
+            name, n = emit["event"], index
+            while name in names:
+                name, n = f"{emit['event']} #{n}", n + 1
+            emit["name"] = name
+            names.add(name)
+        # Same spelling rules as the top level, and every reference must exist (report, 19 Dec 2026): an emit that
+        # matches no visited namespace or names an unknown owner would otherwise be skipped without a word.
+        namespace = emit.get("namespace") or "/"
+        emit["namespace"] = namespace if namespace.startswith("/") else "/" + namespace
+        emit.setdefault("args", [])
         emit.setdefault("allow", [])
         emit.setdefault("owner", owner)
+        if emit["owner"] and emit["owner"] not in identities:
+            raise ConfigError(f"emit '{emit['name']}': owner '{emit['owner']}' is not one of the identities")
+        unknown = [a for a in emit["allow"] if a not in identities]
+        if unknown:
+            raise ConfigError(f"emit '{emit['name']}': allow names unknown identities: {', '.join(unknown)}")
         if not isinstance(emit["args"], list):
             raise ConfigError(f"emit '{emit['name']}': \"args\" must be a list")
     return cfg
@@ -256,6 +270,11 @@ def analyze(cfg, result):
     findings, notes = [], []
     owner = cfg.get("owner")
     signed_in = [n for n, i in cfg["identities"].items() if not is_anonymous(i)]
+
+    for emit in cfg["emits"]:
+        if emit["namespace"] not in cfg["namespaces"]:
+            notes.append(f"emit '{emit['name']}' was not sent: its namespace {emit['namespace']} is not in "
+                         f"\"namespaces\" ({', '.join(cfg['namespaces'])}), so it was not compared")
 
     def add(fid, severity, title, why, fix, items):
         findings.append({"id": fid, "severity": severity, "title": title, "why": why, "fix": fix, "items": items})
