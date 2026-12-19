@@ -211,7 +211,8 @@ class Variants(unittest.TestCase):
         self.assertNotIn("SIO-05", ids(report))
         self.assertNotIn("SIO-06", ids(report))
         self.assertTrue(all(c["state"] != "CONNECTED" for c in report["cross_site"]))
-        self.assertEqual(len(report["cross_site"]), 4)      # two users, two namespaces they could enter
+        # every namespace each cookie user entered, open ones included (report, 19 Dec 2026)
+        self.assertGreaterEqual(len(report["cross_site"]), 4)
 
     def test_expired_identity_is_called_out(self):
         server = FakeSocketIO(shop())
@@ -302,3 +303,26 @@ class PushedEventsPairwise(unittest.TestCase):
         bob = [{"order": 2002, "iban": "DE89370400440532013000"}]
         self.assertEqual(len(self.run_analyze({"bob": bob, "carol": bob}, owner=None)), 1)
         self.assertEqual(self.run_analyze({"bob": bob, "carol": [{"order": 3003, "iban": "DE02500105170137075030"}]}), [])
+
+
+class CrossSiteWithOptionalSignIn(unittest.TestCase):
+    """SIO-05 is still checked when anonymous may connect (report, 19 Dec 2026)."""
+
+    def findings(self, private_events, open_to_all=True):
+        from sioprobe import core
+        cfg = {"identities": {"alice": {"headers": {"Cookie": "s=1"}}}, "owner": "alice", "public": [],
+               "shared_events": [], "emits": [], "url": "http://127.0.0.1:1", "path": "/socket.io/"}
+        result = {"matrix": {"/": {}}, "emits_sent": False, "server": {}, "namespaces": ["/"], "requests": 0,
+                  "guessed": [], "any_namespace": None,
+                  "cross_site": [{"namespace": "/", "identity": "alice", "state": "CONNECTED", "reason": "",
+                                  "open_to_all": open_to_all, "private_events": private_events}]}
+        return [f["id"] for f in core.analyze(cfg, result)[0]]
+
+    def test_optional_sign_in_with_private_events_is_reported(self):
+        self.assertIn("SIO-05", self.findings(["order:update"]))
+
+    def test_open_namespace_without_private_events_is_not(self):
+        self.assertNotIn("SIO-05", self.findings([]))
+
+    def test_signed_in_only_namespace_is_reported(self):
+        self.assertIn("SIO-05", self.findings([], open_to_all=False))

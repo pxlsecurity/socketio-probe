@@ -196,11 +196,15 @@ def run(cfg, options, allow_emit=False, guess=False, pause=0.3, say=lambda *_: N
         if not any(h.lower() == "cookie" for h in (identity.get("headers") or {})):
             continue
         for namespace in cfg["namespaces"]:
-            if result["matrix"][namespace][name]["state"] != "CONNECTED" or namespace in cfg["public"]:
+            mine = result["matrix"][namespace][name]
+            if mine["state"] != "CONNECTED":
                 continue
+            # Also when anonymous connects or the namespace is public (report, 19 Dec 2026): with optional sign-in
+            # the cookie session can still receive private events that anonymous visitors do not.
             anonymous = result["matrix"][namespace].get("anonymous", {})
-            if anonymous.get("state") == "CONNECTED":
-                continue                      # already open to everyone: reported as such
+            open_to_all = anonymous.get("state") == "CONNECTED" or namespace in cfg["public"]
+            theirs = anonymous.get("events", {}) if anonymous.get("state") == "CONNECTED" else {}
+            private = sorted(e for e in mine.get("events", {}) if e not in theirs and e not in cfg["shared_events"])
             time.sleep(pause)
             # what a browser on another site would send: the cookie, but not a token held by the application
             cookie_only = {"headers": {k: v for k, v in identity["headers"].items() if k.lower() == "cookie"}}
@@ -208,7 +212,8 @@ def run(cfg, options, allow_emit=False, guess=False, pause=0.3, say=lambda *_: N
                          transport="websocket")
             result["requests"] += cell["requests"]
             result["cross_site"].append({"namespace": namespace, "identity": name, "state": cell["state"],
-                                         "reason": cell["reason"]})
+                                         "reason": cell["reason"], "open_to_all": open_to_all,
+                                         "private_events": private})
             say(f"  {namespace} as {name} from another website: {cell['state']}")
     return result
 
@@ -319,8 +324,12 @@ def analyze(cfg, result):
             "Send personal events to a room per user (socket.join(userId); io.to(userId).emit(...)), not to the "
             "whole namespace. If the event is meant for everyone, list it under \"shared_events\".", leaked)
 
+    # When anyone may connect, the cross-site read only matters if the cookie session gets private events.
     cross = [f"{c['namespace']} as {c['identity']}: connection accepted with Origin {FOREIGN_ORIGIN}"
-             for c in result["cross_site"] if c["state"] == "CONNECTED"]
+             + (f"; events only signed-in users receive: {', '.join(c['private_events'])}"
+                if c.get("open_to_all") else "")
+             for c in result["cross_site"]
+             if c["state"] == "CONNECTED" and (not c.get("open_to_all") or c.get("private_events"))]
     if cross:
         add("SIO-05", "medium", "Connections from other websites accepted with the user's cookies",
             "The browser attaches cookies to a WebSocket connection whichever site opens it, and WebSocket has no "
