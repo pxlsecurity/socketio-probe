@@ -326,3 +326,14 @@ class CrossSiteWithOptionalSignIn(unittest.TestCase):
 
     def test_signed_in_only_namespace_is_reported(self):
         self.assertIn("SIO-05", self.findings([], open_to_all=False))
+
+
+class PrivateEventsByContent(unittest.TestCase):
+    def test_same_name_different_content_is_private(self):
+        from sioprobe.core import private_events
+        mine = {"order:update": {"first": [{"order": 1001, "address": "9 Road", "iban": "DE89370400440532013000"}]},
+                "ticker": {"first": [{"price": 101.5}]}}
+        anon = {"order:update": {"first": [{"count": 1, "public": True}]}, "ticker": {"first": [{"price": 101.5}]}}
+        self.assertEqual(private_events(mine, anon), ["order:update"])
+        self.assertEqual(private_events(mine, {}), ["order:update", "ticker"])
+        self.assertEqual(private_events(mine, anon, shared=["order:update"]), [])

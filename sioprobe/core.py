@@ -204,7 +204,7 @@ def run(cfg, options, allow_emit=False, guess=False, pause=0.3, say=lambda *_: N
             anonymous = result["matrix"][namespace].get("anonymous", {})
             open_to_all = anonymous.get("state") == "CONNECTED" or namespace in cfg["public"]
             theirs = anonymous.get("events", {}) if anonymous.get("state") == "CONNECTED" else {}
-            private = sorted(e for e in mine.get("events", {}) if e not in theirs and e not in cfg["shared_events"])
+            private = private_events(mine.get("events", {}), theirs, cfg["shared_events"])
             time.sleep(pause)
             # what a browser on another site would send: the cookie, but not a token held by the application
             cookie_only = {"headers": {k: v for k, v in identity["headers"].items() if k.lower() == "cookie"}}
@@ -219,6 +219,13 @@ def run(cfg, options, allow_emit=False, guess=False, pause=0.3, say=lambda *_: N
 
 
 # -- findings ----------------------------------------------------------------------------------------------------
+
+def private_events(mine, theirs, shared=()):
+    """Events the signed-in session got that anonymous did not: by content, not only by name, because a public
+    and a per-user variant often share one event name (report, 19 Dec 2026)."""
+    return sorted(e for e, got in mine.items() if e not in shared and (
+        e not in theirs or similarity(_text(got.get("first")), _text(theirs[e].get("first"))) < SAME))
+
 
 def _text(value):
     return json.dumps(value, sort_keys=True)
