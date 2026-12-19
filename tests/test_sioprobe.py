@@ -274,3 +274,31 @@ class Lab(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PushedEventsPairwise(unittest.TestCase):
+    """SIO-04 compares every pair of signed-in users, not only against the owner (report, 19 Dec 2026)."""
+
+    def run_analyze(self, events, owner="alice"):
+        from sioprobe import core
+        ids = {n: {"auth": {"token": n}} for n in events}
+        cfg = {"identities": ids, "owner": owner, "public": [], "shared_events": [], "emits": [],
+               "url": "http://127.0.0.1:1", "path": "/socket.io/"}
+        cell = lambda e: {"state": "CONNECTED", "events": {"order:update": {"first": e}}}
+        result = {"matrix": {"/orders": {n: cell(e) for n, e in events.items()}}, "emits_sent": False,
+                  "cross_site": [], "server": {}, "namespaces": ["/orders"], "requests": 0, "guessed": [],
+                  "any_namespace": None}
+        findings, _ = core.analyze(cfg, result)
+        return [f for f in findings if f["id"] == "SIO-04"]
+
+    def test_two_non_owners_with_identical_content(self):
+        bob = [{"order": 2002, "address": "1 Lane", "iban": "DE89370400440532013000"}]
+        hits = self.run_analyze({"alice": [{"order": 1001, "address": "9 Road", "iban": "DE02120300000000202051"}],
+                                 "bob": bob, "carol": bob})
+        self.assertEqual(len(hits), 1)
+        self.assertIn("carol received the same content as bob", hits[0]["items"][0])
+
+    def test_without_owner_and_distinct_content(self):
+        bob = [{"order": 2002, "iban": "DE89370400440532013000"}]
+        self.assertEqual(len(self.run_analyze({"bob": bob, "carol": bob}, owner=None)), 1)
+        self.assertEqual(self.run_analyze({"bob": bob, "carol": [{"order": 3003, "iban": "DE02500105170137075030"}]}), [])

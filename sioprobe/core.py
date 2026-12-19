@@ -294,22 +294,23 @@ def analyze(cfg, result):
             "refuse identifiers that belong to someone else. If the answer is meant to be shared, add the identity "
             "to \"allow\".", wrong)
 
+    # Every pair of signed-in users, not only against the owner, and also when no owner is set (report, 19 Dec 2026).
     leaked = []
-    if owner:
-        for namespace, row in result["matrix"].items():
-            base = row.get(owner)
-            if not base or base["state"] != "CONNECTED" or namespace in cfg["public"]:
-                continue
-            for name in signed_in:
-                cell = row.get(name)
-                if name == owner or not cell or cell["state"] != "CONNECTED":
-                    continue
-                for event, mine in base["events"].items():
-                    theirs = cell["events"].get(event)
+    for namespace, row in result["matrix"].items():
+        if namespace in cfg["public"]:
+            continue
+        connected = [n for n in signed_in if row.get(n) and row[n]["state"] == "CONNECTED"]
+        if owner in connected:
+            connected.remove(owner)
+            connected.insert(0, owner)
+        for i, first in enumerate(connected):
+            for second in connected[i + 1:]:
+                for event, mine in row[first]["events"].items():
+                    theirs = row[second]["events"].get(event)
                     if event in cfg["shared_events"] or not theirs:
                         continue
                     if similarity(_text(mine["first"]), _text(theirs["first"])) >= SAME:
-                        leaked.append(f"{namespace} {event}: {name} received the same content as {owner}: "
+                        leaked.append(f"{namespace} {event}: {second} received the same content as {first}: "
                                       f"{_sample(theirs['first'])}")
     if leaked:
         add("SIO-04", "medium", "Pushed events with the same content for different users",
