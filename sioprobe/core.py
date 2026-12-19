@@ -6,7 +6,7 @@ import re
 import secrets
 import time
 
-from .compare import shared_values, similarity
+from .compare import owner_identifiers_in, shared_values, similarity
 from .eio import Engine, EngineError
 from .sio import Session
 
@@ -333,8 +333,10 @@ def analyze(cfg, result):
             if not other or not other["answered"]:
                 continue
             score = similarity(_text(base["data"]), _text(other["data"]))
-            if score >= PARTIAL:
-                proof = shared_values(_text(base["data"]), _text(other["data"]), limit=3)
+            # The owner's distinctive values verbatim in the answer count however much else surrounds them.
+            present = owner_identifiers_in(_text(base["data"]), _text(other["data"]), limit=0)
+            if score >= PARTIAL or len(present) >= 2:
+                proof = shared_values(_text(base["data"]), _text(other["data"]), limit=3) or present[:3]
                 wrong.append(f"{emit['namespace']} {emit['name']}: {name} received "
                              + ("the same answer as" if score >= SAME else "part of the answer of")
                              + f" {emit['owner']}" + (f" ({'; '.join(proof)})" if proof else ""))

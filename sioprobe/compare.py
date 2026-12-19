@@ -51,3 +51,22 @@ def shared_values(text_a, text_b, limit=5):
     common = set(_leaves(json_a)) & set(_leaves(json_b))
     picked = sorted((p.lstrip("."), v) for p, v in common if len(v) > 4 and v not in ("null", "true", "false"))
     return [f"{path} = {value[:60]}" for path, value in picked[:limit]]
+
+
+_IDENTIFIER = re.compile(r"(?=.*[0-9@]).{8,}")
+_STATUS_KEYS = {"status", "ok", "success", "error", "errors", "message", "msg", "code", "count", "total", "page",
+                "pages", "limit", "offset", "size", "result", "state", "type", "version"}
+
+
+def owner_identifiers_in(text_a, text_b, limit=5):
+    """Distinctive owner values (8+ characters with a digit or @: IBANs, e-mails, account numbers, tokens) found
+    verbatim in B, whatever else surrounds them (report, 19 Dec 2026)."""
+    json_a, json_b = _as_json(text_a), _as_json(text_b)
+    if json_a is not None and json_b is not None:
+        mine = {v.strip('"') for p, v in _leaves(json_a)
+                if p.rsplit(".", 1)[-1].replace("[]", "").lower() not in _STATUS_KEYS}
+        theirs = {v.strip('"') for _, v in _leaves(json_b)}
+    else:
+        mine, theirs = set(_WORD.findall(text_a)), set(_WORD.findall(text_b))
+    found = sorted(v for v in mine & theirs if _IDENTIFIER.fullmatch(v))
+    return found[:limit] if limit else found

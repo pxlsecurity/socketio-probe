@@ -397,3 +397,29 @@ class EmitConfigChecks(unittest.TestCase):
                      {"event": "e", "namespace": "/orders", "allow": ["carol"]}):
             with self.assertRaises(core.ConfigError, msg=str(emit)):
                 self.cfg([emit])
+
+
+class Sio03OwnerRecordsInsideList(unittest.TestCase):
+    """SIO-03 when the owner's records sit inside another user's longer answer (report, 19 Dec 2026)."""
+
+    def rec(self, i, who):
+        return {"id": 9000 + i, "owner": who, "iban": f"DE89370400440532{i:06d}", "email": f"{who}{i}@mail.example"}
+
+    def findings(self, bob_answer):
+        from sioprobe import core
+        cfg = core.normalise({"url": "http://127.0.0.1:1", "namespaces": ["/orders"], "owner": "alice",
+                              "identities": {"alice": {"auth": {"t": "a"}}, "bob": {"auth": {"t": "b"}}},
+                              "emits": [{"event": "accounts:list", "namespace": "/orders"}]})
+        alice = [self.rec(i, "alice") for i in range(20)]
+        cell = lambda data: {"state": "CONNECTED", "events": {}, "emits": {"accounts:list": {"answered": True, "data": data}}}
+        result = {"matrix": {"/orders": {"alice": cell(alice), "bob": cell(bob_answer)}}, "emits_sent": True,
+                  "cross_site": [], "server": {}, "requests": 0, "namespaces": ["/orders"], "guessed": [],
+                  "any_namespace": None}
+        return [f["id"] for f in core.analyze(cfg, result)[0]]
+
+    def test_presence(self):
+        alice = [self.rec(i, "alice") for i in range(20)]
+        bob = [self.rec(i, "bob") for i in range(100, 120)]
+        self.assertIn("SIO-03", self.findings(alice[:1] + bob[:19]))
+        self.assertIn("SIO-03", self.findings(alice[:1]))
+        self.assertNotIn("SIO-03", self.findings(bob))
