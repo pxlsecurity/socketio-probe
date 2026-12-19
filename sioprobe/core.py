@@ -58,12 +58,20 @@ def normalise(cfg):
     cfg.setdefault("public", [])
     cfg["public"] = [n if n.startswith("/") else "/" + n for n in cfg["public"]]
     cfg.setdefault("shared_events", [])
-    for emit in cfg.setdefault("emits", []):
+    names = set()
+    for index, emit in enumerate(cfg.setdefault("emits", []), 1):
         if "event" not in emit:
             raise ConfigError("every entry in \"emits\" needs \"event\"")
         emit.setdefault("namespace", "/")
         emit.setdefault("args", [])
-        emit.setdefault("name", emit["event"])
+        # Answers are stored by name, so names must be unique (report, 19 Dec 2026). An unnamed entry gets the event
+        # name, numbered when the event is listed again; a repeated explicit name is a configuration error.
+        if "name" in emit:
+            if emit["name"] in names:
+                raise ConfigError(f"emit name '{emit['name']}' is used twice; give each entry its own name")
+        else:
+            emit["name"] = emit["event"] if emit["event"] not in names else f"{emit['event']} #{index}"
+        names.add(emit["name"])
         emit.setdefault("allow", [])
         emit.setdefault("owner", owner)
         if not isinstance(emit["args"], list):
@@ -102,10 +110,15 @@ def visit(cfg, namespace, identity, options, emits=(), listen=None, extra_header
                 answered, data = session.emit(emit["event"], emit["args"])
                 cell["emits"][emit["name"]] = {"answered": answered, "data": data if answered else None}
             for event in session.events:
-                entry = cell["events"].setdefault(event["name"], {"count": 0, "first": None, "binary": event["binary"]})
+                entry = cell["events"].setdefault(event["name"], {"count": 0, "first": None, "binary": event["binary"],
+                                                                  "payloads": []})
                 entry["count"] += 1
                 if entry["first"] is None:
                     entry["first"] = event["args"]
+                # Every distinct payload, not only the first: a public summary can come before a private update
+                # under the same name (report, 19 Dec 2026). Bounded so a busy feed cannot grow without end.
+                if event["args"] not in entry["payloads"] and len(entry["payloads"]) < 50:
+                    entry["payloads"].append(event["args"])
         else:
             cell["state"], cell["reason"] = "REFUSED", session.refusal or ""
     except EngineError as exc:
@@ -223,8 +236,16 @@ def run(cfg, options, allow_emit=False, guess=False, pause=0.3, say=lambda *_: N
 def private_events(mine, theirs, shared=()):
     """Events the signed-in session got that anonymous did not: by content, not only by name, because a public
     and a per-user variant often share one event name (report, 19 Dec 2026)."""
-    return sorted(e for e, got in mine.items() if e not in shared and (
-        e not in theirs or similarity(_text(got.get("first")), _text(theirs[e].get("first"))) < SAME))
+    def payloads(entry):
+        return entry.get("payloads") or [entry.get("first")]
+
+    def private(name, got):
+        if name not in theirs:
+            return True
+        public = [_text(p) for p in payloads(theirs[name])]
+        return any(all(similarity(_text(p), q) < SAME for q in public) for p in payloads(got))
+
+    return sorted(e for e, got in mine.items() if e not in shared and private(e, got))
 
 
 def _text(value):

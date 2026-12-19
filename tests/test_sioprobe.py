@@ -337,3 +337,28 @@ class PrivateEventsByContent(unittest.TestCase):
         self.assertEqual(private_events(mine, anon), ["order:update"])
         self.assertEqual(private_events(mine, {}), ["order:update", "ticker"])
         self.assertEqual(private_events(mine, anon, shared=["order:update"]), [])
+
+
+class SecondPayloadAndDuplicateEmits(unittest.TestCase):
+    """Later payloads count, and repeated emits keep their own answers (reports, 19 Dec 2026)."""
+
+    def test_private_second_payload_under_public_first(self):
+        from sioprobe.core import private_events
+        public = [{"count": 1, "public": True}]
+        order = [{"order": 1001, "address": "9 Road", "iban": "DE89370400440532013000"}]
+        mine = {"order:update": {"first": public, "payloads": [public, order]}}
+        anon = {"order:update": {"first": public, "payloads": [public]}}
+        self.assertEqual(private_events(mine, anon), ["order:update"])
+        self.assertEqual(private_events({"order:update": {"first": public, "payloads": [public]}}, anon), [])
+
+    def test_unnamed_emits_for_one_event_stay_apart(self):
+        from sioprobe import core
+        cfg = core.normalise({"url": "http://127.0.0.1:1", "identities": {"alice": {"auth": {"t": "a"}}},
+                              "emits": [{"event": "order:get", "args": [1001]}, {"event": "order:get", "args": [2002]}]})
+        self.assertEqual(len({e["name"] for e in cfg["emits"]}), 2)
+
+    def test_repeated_explicit_name_is_refused(self):
+        from sioprobe import core
+        with self.assertRaises(core.ConfigError):
+            core.normalise({"url": "http://127.0.0.1:1", "identities": {"alice": {"auth": {"t": "a"}}},
+                            "emits": [{"event": "a", "name": "x"}, {"event": "b", "name": "x"}]})
