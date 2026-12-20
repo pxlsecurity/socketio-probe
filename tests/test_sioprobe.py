@@ -423,3 +423,105 @@ class Sio03OwnerRecordsInsideList(unittest.TestCase):
         self.assertIn("SIO-03", self.findings(alice[:1] + bob[:19]))
         self.assertIn("SIO-03", self.findings(alice[:1]))
         self.assertNotIn("SIO-03", self.findings(bob))
+
+
+class ProxyTlsVerification(unittest.TestCase):
+    """Through a proxy the tunnelled https connection must still check the certificate (report, 20 Dec 2026)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import shutil
+        import socket
+        import ssl
+        import subprocess
+        import threading
+        if not shutil.which("openssl"):
+            raise unittest.SkipTest("openssl not available")
+        cls.tmp = tempfile.mkdtemp()
+        cert, key = os.path.join(cls.tmp, "c.pem"), os.path.join(cls.tmp, "k.pem")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj",
+                        "/CN=wrong.example", "-keyout", key, "-out", cert], check=True, capture_output=True)
+        cls.seen = []
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(cert, key)
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0)); srv.listen(5)
+        cls.https_port = srv.getsockname()[1]
+
+        def https():
+            while True:
+                try:
+                    c, _ = srv.accept()
+                except OSError:
+                    return
+                try:
+                    c = ctx.wrap_socket(c, server_side=True)
+                    cls.seen.append(c.recv(65536).decode("latin-1"))
+                    body = '0{"sid":"poc","upgrades":[],"pingInterval":25000,"pingTimeout":20000}'
+                    c.sendall(f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n{body}".encode())
+                except Exception:
+                    pass
+                finally:
+                    c.close()
+
+        prx = socket.socket()
+        prx.bind(("127.0.0.1", 0)); prx.listen(5)
+        cls.proxy_port = prx.getsockname()[1]
+
+        def pump(a, b):
+            try:
+                while True:
+                    d = a.recv(65536)
+                    if not d:
+                        break
+                    b.sendall(d)
+            except OSError:
+                pass
+
+        def proxy():
+            while True:
+                try:
+                    c, _ = prx.accept()
+                except OSError:
+                    return
+                req = b""
+                while b"\r\n\r\n" not in req:
+                    d = c.recv(4096)
+                    if not d:
+                        break
+                    req += d
+                up = socket.create_connection(("127.0.0.1", cls.https_port))
+                c.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                threading.Thread(target=pump, args=(c, up), daemon=True).start()
+                threading.Thread(target=pump, args=(up, c), daemon=True).start()
+
+        cls.socks = (srv, prx)
+        threading.Thread(target=https, daemon=True).start()
+        threading.Thread(target=proxy, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        for s in cls.socks:
+            s.close()
+
+    def engine(self, **kw):
+        from sioprobe.eio import Engine
+        return Engine(f"https://127.0.0.1:{self.https_port}", headers={"Cookie": "session=SECRET"}, timeout=5,
+                      proxy=f"http://127.0.0.1:{self.proxy_port}", **kw)
+
+    def test_bad_certificate_rejected_through_proxy(self):
+        import ssl
+        self.seen.clear()
+        with self.assertRaises(ssl.SSLError):
+            self.engine()._open_polling()
+        self.assertFalse(any("session=SECRET" in r for r in self.seen))
+
+    def test_insecure_still_allowed_on_request(self):
+        e = self.engine(insecure=True)
+        e._open_polling()
+        self.assertEqual(e.sid, "poc")
+
+    def test_websocket_with_proxy_refused(self):
+        from sioprobe.eio import Engine, EngineError
+        with self.assertRaises(EngineError):
+            Engine("https://example.test", proxy="http://127.0.0.1:1", transport="websocket")

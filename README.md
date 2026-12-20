@@ -162,7 +162,7 @@ got no answer (nothing to compare).
 | `--listen SECONDS` | How long to listen on each connection. Default 3. |
 | `--path PATH` | Socket.IO path on the server. Default `/socket.io/`. |
 | `--transport auto\|websocket\|polling` | Default `auto`: WebSocket when offered, long polling otherwise. |
-| `--proxy URL`, `--insecure` | Send through an intercepting proxy (long polling is used, so the proxy shows every message); do not verify the TLS certificate. |
+| `--proxy URL`, `--insecure` | Send through an intercepting proxy (long polling is used, so the proxy shows every message); do not verify the TLS certificate. The certificate is checked through the proxy too: with Burp or ZAP, trust its CA or add `--insecure`. `--transport websocket` cannot be combined with `--proxy`. |
 | `--pause SECONDS` | Wait between connections. Default 0.3. |
 | `--no-fail` | Exit with 0 even with findings (the default is 1 for high or medium findings). |
 | `-o FOLDER` | Output folder. Default `sioprobe-out`. |
@@ -178,7 +178,8 @@ got no answer (nothing to compare).
   "Session ID unknown", use `--transport websocket`.
 - The WebSocket connection does not go through `--proxy`; with a proxy the tool uses long polling. A server that
   offers WebSocket only cannot be tested through a proxy.
-  Checked with a plain HTTP proxy and an HTTP target; an HTTPS target through a proxy has not been tried.
+  Checked with a plain HTTP proxy and an HTTP target, and with an HTTPS target through a CONNECT proxy
+  (the target's certificate is verified unless `--insecure` is given).
 - The cross-site check (SIO-05) needs WebSocket and a cookie in the identity. It shows that the connection is
   accepted, not what an attacker's page would then read.
 - Tested against Socket.IO 4.8 and 2.5 servers in the lab and against OWASP Juice Shop (Socket.IO 3), all on Node.js. Other server implementations of the protocol have not

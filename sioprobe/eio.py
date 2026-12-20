@@ -161,6 +161,9 @@ class Engine:
         self.headers = dict(headers or {})
         self.query = dict(query or {})
         self.timeout, self.insecure, self.proxy = timeout, insecure, proxy
+        if proxy and transport == "websocket":
+            # the WebSocket client does not go through the proxy, so it would skip the operator's egress control
+            raise EngineError("--transport websocket cannot be used with --proxy; use polling or auto")
         self.transport = "polling" if proxy and transport == "auto" else transport
         self.version = 4
         self.sid = None
@@ -186,8 +189,10 @@ class Engine:
             proxy = urlsplit(self.proxy)
             conn = http.client.HTTPConnection(proxy.hostname, proxy.port or 8080, timeout=timeout or self.timeout)
             if secure:
+                # Security report (20 Dec 2026): the tunnel was opened with certificate checks off. http.client
+                # checks the certificate against the tunnel host (the target), so the normal context is enough.
                 conn = http.client.HTTPSConnection(proxy.hostname, proxy.port or 8080, timeout=timeout or self.timeout,
-                                                   context=_context(True))
+                                                   context=_context(self.insecure))
                 conn.set_tunnel(host, port)
             else:
                 target = f"http://{self.base.netloc}{target}"
